@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dämmerung & Restlicht – Night Vision</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #050204;
+      color: #ff2a2a;
+      font-family: sans-serif;
+    }
+    canvas {
+      display: block;
+    }
+    .nv-input {
+      background: rgba(35, 4, 4, 0.85);
+      color: #ff3838;
+      border: 1px solid #9e1919;
+      border-radius: 5px;
+      padding: 4px 7px;
+      font-size: 13px;
+      font-family: sans-serif;
+      outline: none;
+      color-scheme: dark;
+    }
+    .nv-input:focus {
+      border-color: #ff3838;
+    }
+    .nv-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 6px;
+      background: #3d0909;
+      border: 1px solid #8a1616;
+      border-radius: 4px;
+      outline: none;
+    }
+    .nv-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #ff2a2a;
+      border: 1px solid #ff7070;
+      cursor: pointer;
+    }
+    .nv-slider::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #ff2a2a;
+      border: 1px solid #ff7070;
+      cursor: pointer;
+    }
+  </style>
+  <script src="p5.min.js"></script>
+</head>
+<body>
+  <script>
+    // Vordefinierte Koordinaten: Radolfzell am Bodensee
+    const RADOLFZELL_LAT = 47.74;
+    const RADOLFZELL_LON = 8.97;
+
+    let lat = RADOLFZELL_LAT;
+    let lon = RADOLFZELL_LON;
+    let gpsStatus = "Radolfzell (Tippen im Himmel für GPS)";
+    let lastError = "";
+
+    // UI-Elemente
+    let dateInput;
+    let latInput;
+    let lonInput;
+    let suSlider;
+
+    // Statische symbolische Sterne nahe am Horizont
+    const symbolicStars = [
+      { nx: 0.08, ny: 0.74, r: 1.8 },
+      { nx: 0.16, ny: 0.85, r: 1.3 },
+      { nx: 0.24, ny: 0.71, r: 2.1 },
+      { nx: 0.33, ny: 0.82, r: 1.4 },
+      { nx: 0.42, ny: 0.76, r: 1.9 },
+      { nx: 0.51, ny: 0.88, r: 1.5 },
+      { nx: 0.59, ny: 0.72, r: 2.2 },
+      { nx: 0.68, ny: 0.84, r: 1.4 },
+      { nx: 0.77, ny: 0.75, r: 1.9 },
+      { nx: 0.85, ny: 0.87, r: 1.6 },
+      { nx: 0.92, ny: 0.73, r: 2.0 },
+      { nx: 0.12, ny: 0.90, r: 1.2 },
+      { nx: 0.46, ny: 0.91, r: 1.3 },
+      { nx: 0.73, ny: 0.90, r: 1.3 }
+    ];
+
+    function setup() {
+      createCanvas(windowWidth, windowHeight);
+      textFont("sans-serif");
+
+      // Heutiges Datum als YYYY-MM-DD vorbelegen
+      const todayStr = `${year()}-${nf(month(), 2)}-${nf(day(), 2)}`;
+      dateInput = createInput(todayStr, "date");
+      dateInput.addClass("nv-input");
+
+      // Koordinaten-Eingabefelder mit Radolfzell vorbelegen
+      latInput = createInput(RADOLFZELL_LAT.toFixed(4), "number");
+      latInput.attribute("step", "0.0001");
+      latInput.attribute("min", "-90");
+      latInput.attribute("max", "90");
+      latInput.addClass("nv-input");
+      latInput.input(() => {
+        const val = parseFloat(latInput.value());
+        if (!isNaN(val)) {
+          lat = constrain(val, -89.9, 89.9);
+          gpsStatus = "Manuelle Koordinaten";
+        }
+      });
+
+      lonInput = createInput(RADOLFZELL_LON.toFixed(4), "number");
+      lonInput.attribute("step", "0.0001");
+      lonInput.attribute("min", "-180");
+      lonInput.attribute("max", "180");
+      lonInput.addClass("nv-input");
+      lonInput.input(() => {
+        const val = parseFloat(lonInput.value());
+        if (!isNaN(val)) {
+          lon = constrain(val, -180, 180);
+          gpsStatus = "Manuelle Koordinaten";
+        }
+      });
+
+      // Zentraler Regler für Minuten nach Sonnenuntergang
+      suSlider = createSlider(0, 240, 45, 1);
+      suSlider.addClass("nv-slider");
+
+      layoutControls();
+    }
+
+    function getUiTopY() {
+      return max(360, height - 135);
+    }
+
+    function layoutControls() {
+      const pad = max(16, min(28, width * 0.05));
+      const uiTop = getUiTopY();
+      const totalW = min(360, width - pad * 2);
+
+      const dateW = min(132, totalW * 0.40);
+      const coordW = max(72, (totalW - dateW - 16) / 2);
+
+      dateInput.position(pad, uiTop + 18);
+      dateInput.style("width", `${dateW}px`);
+
+      latInput.position(pad + dateW + 8, uiTop + 18);
+      latInput.style("width", `${coordW}px`);
+
+      lonInput.position(pad + dateW + 8 + coordW + 8, uiTop + 18);
+      lonInput.style("width", `${coordW}px`);
+
+      suSlider.position(pad, uiTop + 78);
+      suSlider.style("width", `${totalW}px`);
+    }
+
+    function windowResized() {
+      resizeCanvas(windowWidth, windowHeight);
+      layoutControls();
+    }
+
+    function mousePressed() {
+      if (mouseX >= 0 && mouseX <= width && mouseY >= 0 && mouseY <= height) {
+        if (mouseY < getUiTopY() - 12) {
+          requestGps();
+        }
+      }
+    }
+
+    function touchStarted() {
+      if (touches.length > 0 && touches[0].y < getUiTopY() - 12) {
+        requestGps();
+      }
+    }
+
+    function requestGps() {
+      if (!window.isSecureContext && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
+        gpsStatus = "GPS nur über HTTPS/localhost";
+        return;
+      }
+
+      if (!navigator.geolocation) {
+        gpsStatus = "GPS nicht verfügbar";
+        return;
+      }
+
+      gpsStatus = "GPS wird abgefragt...";
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          lat = pos.coords.latitude;
+          lon = pos.coords.longitude;
+          latInput.value(lat.toFixed(4));
+          lonInput.value(lon.toFixed(4));
+          gpsStatus = "GPS aktiv";
+        },
+        (err) => {
+          gpsStatus = `GPS nicht aktiv (${err.code || "Fehler"})`;
+        },
+        { enableHighAccuracy: false, timeout: 8000, maximumAge: 600000 }
+      );
+    }
+
+    function parseSelectedDate() {
+      const val = dateInput.value();
+      if (val && /^\d{4}-\d{2}-\d{2}$/.test(val)) {
+        const parts = val.split("-");
+        return {
+          y: parseInt(parts[0], 10),
+          m: parseInt(parts[1], 10),
+          d: parseInt(parts[2], 10)
+        };
+      }
+      return { y: year(), m: month(), d: day() };
+    }
+
+    function dayOfYear(y, m, d) {
+      const daysInMonth = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+      const isLeap = (y % 4 === 0 && y % 100 !== 0) || (y % 400 === 0);
+      if (isLeap) daysInMonth[1] = 29;
+
+      let n = d;
+      for (let i = 0; i < m - 1; i++) {
+        n += daysInMonth[i];
+      }
+      return n;
+    }
+
+    function estimateSunsetHour(n, latitudeDeg, longitudeDeg, utcOffsetHours) {
+      const latRad = radians(latitudeDeg);
+      const decl = radians(23.44) * sin(radians((360 / 365) * (n - 81)));
+
+      let cosHa = -tan(latRad) * tan(decl);
+      cosHa = constrain(cosHa, -1, 1);
+      const haDeg = degrees(acos(cosHa));
+
+      const solarNoonUtc = 12 - longitudeDeg / 15;
+      const sunsetUtc = solarNoonUtc + haDeg / 15;
+      let sunsetLocal = sunsetUtc + utcOffsetHours;
+
+      while (sunsetLocal < 0) sunsetLocal += 24;
+      while (sunsetLocal >= 24) sunsetLocal -= 24;
+      return sunsetLocal;
+    }
+
+    function computeBrightnessFromHoursAfterSunset(hoursAfterSunset, latitudeDeg) {
+      const latRad = radians(latitudeDeg);
+      const twilightFactor = max(0.65, cos(latRad));
+      const astroDurationHours = 1.65 / twilightFactor;
+
+      const clampedHours = max(0, hoursAfterSunset);
+      const sunAngleDeg = -18 * min(1, clampedHours / astroDurationHours);
+
+      let aboveDeepNightRatio = 0;
+      if (clampedHours < astroDurationHours) {
+        const progress = 1 - clampedHours / astroDurationHours;
+        aboveDeepNightRatio = pow(progress, 2.2);
+      }
+
+      let phase = "Tiefste Nacht (astronomisch)";
+      if (sunAngleDeg > -6) {
+        phase = "Bürgerliche Dämmerung";
+      } else if (sunAngleDeg > -12) {
+        phase = "Nautische Dämmerung";
+      } else if (sunAngleDeg > -18) {
+        phase = "Astronomische Dämmerung";
+      }
+
+      return {
+        hoursAfterSunset: clampedHours,
+        sunAngleDeg,
+        aboveDeepNightPct: aboveDeepNightRatio * 100,
+        phase
+      };
+    }
+
+    function formatDecimalHour(decHour) {
+      let wrapped = decHour % 24;
+      if (wrapped < 0) wrapped += 24;
+      let totalMinutes = round(wrapped * 60) % (24 * 60);
+      const hr = floor(totalMinutes / 60);
+      const mins = totalMinutes % 60;
+      return `${nf(hr, 2)}:${nf(mins, 2)}`;
+    }
+
+    function drawSkyAndHorizon(t, sunAngleDeg, horizonY, textBottomY) {
+      const topR = lerp(4, 34, t);
+      const topG = lerp(7, 42, t);
+      const topB = lerp(20, 88, t);
+
+      const lowR = lerp(10, 165, t);
+      const lowG = lerp(15, 84, t);
+      const lowB = lerp(32, 74, t);
+
+      for (let y = 0; y < horizonY; y++) {
+        const ratio = horizonY > 0 ? y / horizonY : 0;
+        const r = lerp(topR, lowR, pow(ratio, 1.35));
+        const g = lerp(topG, lowG, pow(ratio, 1.35));
+        const b = lerp(topB, lowB, pow(ratio, 1.35));
+        stroke(r, g, b);
+        line(0, y, width, y);
+      }
+
+      // Statische symbolische Sterne nahe am Horizont ohne Textüberlappung
+      const starVisibility = constrain(map(sunAngleDeg, -2, -16, 0, 1), 0, 1);
+      const minStarY = textBottomY + 14;
+      const maxStarY = horizonY - 10;
+
+      if (starVisibility > 0.01 && maxStarY > minStarY + 12) {
+        noStroke();
+        const alpha = 220 * starVisibility;
+        for (const s of symbolicStars) {
+          const sx = s.nx * width;
+          const bandNorm = constrain(map(s.ny, 0.68, 0.92, 0, 1), 0, 1);
+          const sy = lerp(minStarY, maxStarY, bandNorm);
+
+          fill(255, 65, 65, alpha);
+          circle(sx, sy, s.r * 2);
+
+          if (s.r >= 1.9) {
+            stroke(255, 65, 65, alpha * 0.65);
+            strokeWeight(1);
+            line(sx - s.r * 2.1, sy, sx + s.r * 2.1, sy);
+            line(sx, sy - s.r * 2.1, sx, sy + s.r * 2.1);
+            noStroke();
+          }
+        }
+      }
+
+      // Schwarzer Horizontbereich
+      noStroke();
+      fill(0);
+      rect(0, horizonY, width, height - horizonY);
+
+      stroke(180, 28, 28, 140);
+      strokeWeight(1.5);
+      line(0, horizonY, width, horizonY);
+
+      const uiTop = getUiTopY();
+      const bandDepth = max(54, min(115, (uiTop - horizonY - 16)));
+      const marks = [
+        { deg: -6, label: "-6° bürgerl." },
+        { deg: -12, label: "-12° naut." },
+        { deg: -18, label: "-18° astron." }
+      ];
+
+      textSize(11);
+      for (const mk of marks) {
+        const my = horizonY + (abs(mk.deg) / 18) * bandDepth;
+        stroke(160, 25, 25, 75);
+        strokeWeight(1);
+        line(0, my, width, my);
+
+        noStroke();
+        fill(220, 45, 45, 175);
+        textAlign(RIGHT, CENTER);
+        text(mk.label, width - max(16, width * 0.04), my - 7);
+      }
+
+      const clampedAngle = constrain(sunAngleDeg, -18, 0);
+      const sunY = horizonY + (abs(clampedAngle) / 18) * bandDepth;
+      const sunX = width * 0.72;
+      const sunAlpha = lerp(75, 240, t);
+
+      noStroke();
+      fill(255, 35, 35, sunAlpha * 0.25);
+      circle(sunX, sunY, 26);
+      fill(255, 48, 48, sunAlpha);
+      circle(sunX, sunY, 12);
+
+      textAlign(LEFT, BASELINE);
+    }
+
+    function draw() {
+      try {
+        const selDate = parseSelectedDate();
+        const utcOffsetHours = -new Date(selDate.y, selDate.m - 1, selDate.d, 12).getTimezoneOffset() / 60;
+        const n = dayOfYear(selDate.y, selDate.m, selDate.d);
+        const sunsetHour = estimateSunsetHour(n, lat, lon, utcOffsetHours);
+
+        const minsAfterSu = suSlider.value();
+        const activeHoursAfterSunset = minsAfterSu / 60;
+        const info = computeBrightnessFromHoursAfterSunset(activeHoursAfterSunset, lat);
+        const t = constrain(info.aboveDeepNightPct / 100, 0, 1);
+
+        const pad = max(16, min(28, width * 0.05));
+        const lineH = max(19, min(23, height * 0.03));
+        const textBottomY = pad + 44 + lineH * 5;
+
+        const uiTop = getUiTopY();
+        const horizonY = constrain(max(textBottomY + 58, height * 0.54), 210, uiTop - 75);
+
+        drawSkyAndHorizon(t, info.sunAngleDeg, horizonY, textBottomY);
+
+        // Textanzeige komplett in Night-Vision-Rot
+        fill(255, 48, 48);
+        noStroke();
+        textSize(max(16, min(21, width * 0.046)));
+        text("Dämmerung & Restlicht", pad, pad + 18);
+
+        textSize(max(13, min(15, width * 0.035)));
+        fill(245, 42, 42);
+
+        const sunsetStr = formatDecimalHour(sunsetHour);
+        const selectedTimeStr = formatDecimalHour(sunsetHour + activeHoursAfterSunset);
+
+        let yPos = pad + 44;
+        text(`Datum: ${nf(selDate.d, 2)}.${nf(selDate.m, 2)}.${selDate.y}  |  SU: ca. ${sunsetStr} Uhr`, pad, yPos);
+        yPos += lineH;
+        text(`Ort: ${lat.toFixed(2)}° N, ${lon.toFixed(2)}° O (${gpsStatus})`, pad, yPos);
+        yPos += lineH;
+        text(`Eingestellte Uhrzeit: ca. ${selectedTimeStr} Uhr`, pad, yPos);
+        yPos += lineH;
+        text(`Phase: ${info.phase} (${info.sunAngleDeg.toFixed(1)}°)`, pad, yPos);
+        yPos += lineH;
+
+        fill(255, 65, 65);
+        textSize(max(14, min(17, width * 0.04)));
+        text(`Helligkeit über tiefster Nacht: ${info.aboveDeepNightPct.toFixed(1)} %`, pad, yPos);
+
+        // Beschriftungen für Datum, Koordinaten und Regler auf dem schwarzen Horizont
+        const totalW = min(360, width - pad * 2);
+        const dateW = min(132, totalW * 0.40);
+        const coordW = max(72, (totalW - dateW - 16) / 2);
+
+        fill(230, 42, 42);
+        textSize(12);
+        text("Datum", pad, uiTop + 13);
+        text("Breitengrad", pad + dateW + 8, uiTop + 13);
+        text("Längengrad", pad + dateW + 8 + coordW + 8, uiTop + 13);
+
+        textSize(max(13, min(15, width * 0.035)));
+        text(`Zeit nach Sonnenuntergang: ${minsAfterSu} Min`, pad, uiTop + 66);
+      } catch (e) {
+        lastError = e.message || String(e);
+        background(25, 4, 4);
+        fill(255, 60, 60);
+        textSize(14);
+        text("Fehler in draw(): " + lastError, 16, 32);
+      }
+    }
+  </script>
+</body>
+</html>
