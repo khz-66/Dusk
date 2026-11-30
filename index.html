@@ -21,6 +21,18 @@
     canvas {
       display: block;
     }
+    .nv-link {
+      color: #ff3838;
+      text-decoration: none;
+      border-bottom: 1px solid rgba(255, 56, 56, 0.55);
+      font-size: 12px;
+      font-family: sans-serif;
+      padding-bottom: 1px;
+    }
+    .nv-link:hover {
+      color: #ff7070;
+      border-bottom-color: #ff7070;
+    }
     .nv-input {
       background: rgba(35, 4, 4, 0.85);
       color: #ff3838;
@@ -62,8 +74,18 @@
       border: 1px solid #ff7070;
       cursor: pointer;
     }
+    .nv-badge-link {
+      display: inline-block;
+      line-height: 0;
+    }
+    .nv-badge-img {
+      height: 22px;
+      width: auto;
+      filter: sepia(100%) hue-rotate(-55deg) saturate(550%) brightness(68%) contrast(115%);
+      border-radius: 3px;
+    }
   </style>
-  <script src="p5.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.4/p5.min.js"></script>
 </head>
 <body>
   <script>
@@ -77,10 +99,12 @@
     let lastError = "";
 
     // UI-Elemente
+    let homeLink;
     let dateInput;
     let latInput;
     let lonInput;
     let suSlider;
+    let bmcLink;
 
     // Statische symbolische Sterne nahe am Horizont
     const symbolicStars = [
@@ -104,12 +128,13 @@
       createCanvas(windowWidth, windowHeight);
       textFont("sans-serif");
 
-      // Heutiges Datum als YYYY-MM-DD vorbelegen
+      homeLink = createA("https://khz-66.github.io/index_voll.html", "Homepage");
+      homeLink.addClass("nv-link");
+
       const todayStr = `${year()}-${nf(month(), 2)}-${nf(day(), 2)}`;
       dateInput = createInput(todayStr, "date");
       dateInput.addClass("nv-input");
 
-      // Koordinaten-Eingabefelder mit Radolfzell vorbelegen
       latInput = createInput(RADOLFZELL_LAT.toFixed(4), "number");
       latInput.attribute("step", "0.0001");
       latInput.attribute("min", "-90");
@@ -136,36 +161,69 @@
         }
       });
 
-      // Zentraler Regler für Minuten nach Sonnenuntergang
       suSlider = createSlider(0, 240, 45, 1);
       suSlider.addClass("nv-slider");
+
+      bmcLink = createA("https://www.buymeacoffee.com/khz66", "", "_blank");
+      bmcLink.addClass("nv-badge-link");
+      bmcLink.html(
+        '<img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-DFFF00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black" alt="Buy Me A Coffee" class="nv-badge-img">'
+      );
 
       layoutControls();
     }
 
-    function getUiTopY() {
-      return max(360, height - 135);
+    function getLayoutMetrics() {
+      const pad = max(14, min(28, width * 0.05));
+      const lineH = max(18, min(22, height * 0.028));
+      const textBottomY = pad + 42 + lineH * 5;
+
+      // Unten fest reservierter Platz für Datum/Koordinaten + Regler + Badge
+      const bottomBlockH = 136;
+      const uiTop = max(textBottomY + 150, height - bottomBlockH);
+
+      // Platz unterhalb -18° für den Homepage-Link reservieren
+      const linkReserveH = 26;
+      const minHorizon = textBottomY + 46;
+      const maxHorizon = uiTop - linkReserveH - 54;
+      const horizonY = constrain(height * 0.48, minHorizon, max(minHorizon, maxHorizon));
+
+      // 0° liegt direkt auf horizonY, -18° liegt am Ende des Dämmerungsbands
+      const bandDepth = max(46, uiTop - horizonY - linkReserveH - 8);
+      const linkY = horizonY + bandDepth + 8;
+
+      return {
+        pad,
+        lineH,
+        textBottomY,
+        uiTop,
+        horizonY,
+        bandDepth,
+        linkY
+      };
     }
 
     function layoutControls() {
-      const pad = max(16, min(28, width * 0.05));
-      const uiTop = getUiTopY();
-      const totalW = min(360, width - pad * 2);
+      const m = getLayoutMetrics();
+      homeLink.position(m.pad, m.linkY);
 
+      const totalW = min(360, width - m.pad * 2);
       const dateW = min(132, totalW * 0.40);
       const coordW = max(72, (totalW - dateW - 16) / 2);
 
-      dateInput.position(pad, uiTop + 18);
+      dateInput.position(m.pad, m.uiTop + 18);
       dateInput.style("width", `${dateW}px`);
 
-      latInput.position(pad + dateW + 8, uiTop + 18);
+      latInput.position(m.pad + dateW + 8, m.uiTop + 18);
       latInput.style("width", `${coordW}px`);
 
-      lonInput.position(pad + dateW + 8 + coordW + 8, uiTop + 18);
+      lonInput.position(m.pad + dateW + 8 + coordW + 8, m.uiTop + 18);
       lonInput.style("width", `${coordW}px`);
 
-      suSlider.position(pad, uiTop + 78);
+      suSlider.position(m.pad, m.uiTop + 74);
       suSlider.style("width", `${totalW}px`);
+
+      bmcLink.position(m.pad, m.uiTop + 100);
     }
 
     function windowResized() {
@@ -174,15 +232,17 @@
     }
 
     function mousePressed() {
+      const m = getLayoutMetrics();
       if (mouseX >= 0 && mouseX <= width && mouseY >= 0 && mouseY <= height) {
-        if (mouseY < getUiTopY() - 12) {
+        if (mouseY < m.horizonY - 4) {
           requestGps();
         }
       }
     }
 
     function touchStarted() {
-      if (touches.length > 0 && touches[0].y < getUiTopY() - 12) {
+      const m = getLayoutMetrics();
+      if (touches.length > 0 && touches[0].y < m.horizonY - 4) {
         requestGps();
       }
     }
@@ -296,7 +356,7 @@
       return `${nf(hr, 2)}:${nf(mins, 2)}`;
     }
 
-    function drawSkyAndHorizon(t, sunAngleDeg, horizonY, textBottomY) {
+    function drawSkyAndHorizon(t, sunAngleDeg, m) {
       const topR = lerp(4, 34, t);
       const topG = lerp(7, 42, t);
       const topB = lerp(20, 88, t);
@@ -305,8 +365,8 @@
       const lowG = lerp(15, 84, t);
       const lowB = lerp(32, 74, t);
 
-      for (let y = 0; y < horizonY; y++) {
-        const ratio = horizonY > 0 ? y / horizonY : 0;
+      for (let y = 0; y < m.horizonY; y++) {
+        const ratio = m.horizonY > 0 ? y / m.horizonY : 0;
         const r = lerp(topR, lowR, pow(ratio, 1.35));
         const g = lerp(topG, lowG, pow(ratio, 1.35));
         const b = lerp(topB, lowB, pow(ratio, 1.35));
@@ -316,10 +376,10 @@
 
       // Statische symbolische Sterne nahe am Horizont ohne Textüberlappung
       const starVisibility = constrain(map(sunAngleDeg, -2, -16, 0, 1), 0, 1);
-      const minStarY = textBottomY + 14;
-      const maxStarY = horizonY - 10;
+      const minStarY = m.textBottomY + 12;
+      const maxStarY = m.horizonY - 10;
 
-      if (starVisibility > 0.01 && maxStarY > minStarY + 12) {
+      if (starVisibility > 0.01 && maxStarY > minStarY + 10) {
         noStroke();
         const alpha = 220 * starVisibility;
         for (const s of symbolicStars) {
@@ -343,14 +403,14 @@
       // Schwarzer Horizontbereich
       noStroke();
       fill(0);
-      rect(0, horizonY, width, height - horizonY);
+      rect(0, m.horizonY, width, height - m.horizonY);
 
-      stroke(180, 28, 28, 140);
+      // Horizontlinie (0°)
+      stroke(180, 28, 28, 150);
       strokeWeight(1.5);
-      line(0, horizonY, width, horizonY);
+      line(0, m.horizonY, width, m.horizonY);
 
-      const uiTop = getUiTopY();
-      const bandDepth = max(54, min(115, (uiTop - horizonY - 16)));
+      // Dämmerungsmarken (-6°, -12°, -18°) ab horizonY (0°) nach unten
       const marks = [
         { deg: -6, label: "-6° bürgerl." },
         { deg: -12, label: "-12° naut." },
@@ -359,7 +419,7 @@
 
       textSize(11);
       for (const mk of marks) {
-        const my = horizonY + (abs(mk.deg) / 18) * bandDepth;
+        const my = m.horizonY + (abs(mk.deg) / 18) * m.bandDepth;
         stroke(160, 25, 25, 75);
         strokeWeight(1);
         line(0, my, width, my);
@@ -367,25 +427,28 @@
         noStroke();
         fill(220, 45, 45, 175);
         textAlign(RIGHT, CENTER);
-        text(mk.label, width - max(16, width * 0.04), my - 7);
+        text(mk.label, width - max(14, width * 0.04), my - 6);
       }
 
+      // Bei 0° (SU) liegt die Sonne exakt auf horizonY und sinkt bis -18° ab
       const clampedAngle = constrain(sunAngleDeg, -18, 0);
-      const sunY = horizonY + (abs(clampedAngle) / 18) * bandDepth;
+      const sunY = m.horizonY + (abs(clampedAngle) / 18) * m.bandDepth;
       const sunX = width * 0.72;
-      const sunAlpha = lerp(75, 240, t);
+      const sunAlpha = lerp(85, 245, t);
 
       noStroke();
       fill(255, 35, 35, sunAlpha * 0.25);
-      circle(sunX, sunY, 26);
+      circle(sunX, sunY, 24);
       fill(255, 48, 48, sunAlpha);
-      circle(sunX, sunY, 12);
+      circle(sunX, sunY, 11);
 
       textAlign(LEFT, BASELINE);
     }
 
     function draw() {
       try {
+        layoutControls();
+
         const selDate = parseSelectedDate();
         const utcOffsetHours = -new Date(selDate.y, selDate.m - 1, selDate.d, 12).getTimezoneOffset() / 60;
         const n = dayOfYear(selDate.y, selDate.m, selDate.d);
@@ -396,20 +459,13 @@
         const info = computeBrightnessFromHoursAfterSunset(activeHoursAfterSunset, lat);
         const t = constrain(info.aboveDeepNightPct / 100, 0, 1);
 
-        const pad = max(16, min(28, width * 0.05));
-        const lineH = max(19, min(23, height * 0.03));
-        const textBottomY = pad + 44 + lineH * 5;
+        const m = getLayoutMetrics();
+        drawSkyAndHorizon(t, info.sunAngleDeg, m);
 
-        const uiTop = getUiTopY();
-        const horizonY = constrain(max(textBottomY + 58, height * 0.54), 210, uiTop - 75);
-
-        drawSkyAndHorizon(t, info.sunAngleDeg, horizonY, textBottomY);
-
-        // Textanzeige komplett in Night-Vision-Rot
         fill(255, 48, 48);
         noStroke();
         textSize(max(16, min(21, width * 0.046)));
-        text("Dämmerung & Restlicht", pad, pad + 18);
+        text("Dämmerung & Restlicht", m.pad, m.pad + 18);
 
         textSize(max(13, min(15, width * 0.035)));
         fill(245, 42, 42);
@@ -417,33 +473,32 @@
         const sunsetStr = formatDecimalHour(sunsetHour);
         const selectedTimeStr = formatDecimalHour(sunsetHour + activeHoursAfterSunset);
 
-        let yPos = pad + 44;
-        text(`Datum: ${nf(selDate.d, 2)}.${nf(selDate.m, 2)}.${selDate.y}  |  SU: ca. ${sunsetStr} Uhr`, pad, yPos);
-        yPos += lineH;
-        text(`Ort: ${lat.toFixed(2)}° N, ${lon.toFixed(2)}° O (${gpsStatus})`, pad, yPos);
-        yPos += lineH;
-        text(`Eingestellte Uhrzeit: ca. ${selectedTimeStr} Uhr`, pad, yPos);
-        yPos += lineH;
-        text(`Phase: ${info.phase} (${info.sunAngleDeg.toFixed(1)}°)`, pad, yPos);
-        yPos += lineH;
+        let yPos = m.pad + 42;
+        text(`Datum: ${nf(selDate.d, 2)}.${nf(selDate.m, 2)}.${selDate.y}  |  SU: ca. ${sunsetStr} Uhr`, m.pad, yPos);
+        yPos += m.lineH;
+        text(`Ort: ${lat.toFixed(2)}° N, ${lon.toFixed(2)}° O (${gpsStatus})`, m.pad, yPos);
+        yPos += m.lineH;
+        text(`Eingestellte Uhrzeit: ca. ${selectedTimeStr} Uhr`, m.pad, yPos);
+        yPos += m.lineH;
+        text(`Phase: ${info.phase} (${info.sunAngleDeg.toFixed(1)}°)`, m.pad, yPos);
+        yPos += m.lineH;
 
         fill(255, 65, 65);
         textSize(max(14, min(17, width * 0.04)));
-        text(`Helligkeit über tiefster Nacht: ${info.aboveDeepNightPct.toFixed(1)} %`, pad, yPos);
+        text(`Helligkeit über tiefster Nacht: ${info.aboveDeepNightPct.toFixed(1)} %`, m.pad, yPos);
 
-        // Beschriftungen für Datum, Koordinaten und Regler auf dem schwarzen Horizont
-        const totalW = min(360, width - pad * 2);
+        const totalW = min(360, width - m.pad * 2);
         const dateW = min(132, totalW * 0.40);
         const coordW = max(72, (totalW - dateW - 16) / 2);
 
         fill(230, 42, 42);
         textSize(12);
-        text("Datum", pad, uiTop + 13);
-        text("Breitengrad", pad + dateW + 8, uiTop + 13);
-        text("Längengrad", pad + dateW + 8 + coordW + 8, uiTop + 13);
+        text("Datum", m.pad, m.uiTop + 13);
+        text("Breitengrad", m.pad + dateW + 8, m.uiTop + 13);
+        text("Längengrad", m.pad + dateW + 8 + coordW + 8, m.uiTop + 13);
 
         textSize(max(13, min(15, width * 0.035)));
-        text(`Zeit nach Sonnenuntergang: ${minsAfterSu} Min`, pad, uiTop + 66);
+        text(`Zeit nach Sonnenuntergang: ${minsAfterSu} Min`, m.pad, m.uiTop + 62);
       } catch (e) {
         lastError = e.message || String(e);
         background(25, 4, 4);
